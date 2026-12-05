@@ -2,7 +2,7 @@ object mainWin: TmainWin
   Left = 109
   Top = 6
   Cursor = crArrow
-  Caption = 'InteractiveHtmlBom v0.3'
+  Caption = 'InteractiveHtmlBomForAD'
   ClientHeight = 452
   ClientWidth = 452
   Color = clBtnFace
@@ -148,10 +148,11 @@ object mainWin: TmainWin
         OnClick = GenerateBomClick
       end
       object LblExportDone: TStaticText
-        Left = 265
-        Top = 376
-        Width = 90
+        Left = 14
+        Top = 375
+        Width = 316
         Height = 17
+        AutoSize = False
         Caption = ''
         Font.Charset = DEFAULT_CHARSET
         Font.Height = -11
