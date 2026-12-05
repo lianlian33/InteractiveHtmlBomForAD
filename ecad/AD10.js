@@ -19,6 +19,17 @@ Number.prototype.round = function anonymFun_round(n) {
 };
 
 
+// progress bridge to the dialog script (mainWin.js); no-op without a dialog
+function reportExportProgress(text) {
+    try {
+        if (typeof setExportProgress == "function") {
+            setExportProgress(text);
+        }
+    } catch (e) {
+    }
+}
+
+
 function rotatePoint(cPoint, rPoint, angle) {
     var rad = Degrees2Radians(angle);
     return [
@@ -699,8 +710,8 @@ function parsePcb(config) {
             res.attr.push("inverted");
         }
         res["type"] = "text";
-        // 多行文本可能使用 CRLF，只保留 LF，避免网页端为 '\r' 查找不存在的字形
-        // 而抛异常中断整块画布重绘（表现为某一层或两层都不显示）。
+        // multi-line text may contain CRLF; keep LF only, otherwise the web page
+        // looks up a missing glyph for '\r' and throws, breaking the whole redraw.
         res["text"] = Prim.Text.replace(/\r/g, "");
         res["angle"] = Prim.Rotation.round();
         res["layer"] = Prim.Layer;
@@ -963,9 +974,10 @@ function parsePcb(config) {
         var res = {};
         var oFootprint = {};
         var oComponent = {};
-        // 元件的焊盘和图形在 parsePcb 中用整板迭代器统一预收集：
-        // 元件组迭代器在 AD24 中无法使用 AddFilter_Method，且可能跳过位于隐藏层上的图元，
-        // 导致导出后某一层甚至两层都不显示。
+        // pads and drawings of a component are pre-collected in parsePcb with a
+        // whole-board iterator: the component group iterator cannot use
+        // AddFilter_Method in AD24 and may skip primitives on hidden layers,
+        // which makes one or both layers invisible after export.
         var pads = compPrim ? compPrim.pads : [];
         var isSMD = compPrim ? !compPrim.hasMultiPad : true;
         oFootprint["drawings"] = compPrim ? compPrim.drawings : [];
@@ -1045,21 +1057,26 @@ function parsePcb(config) {
 
     pcb.pcbdata["metadata"] = getMetadata(pcb);
 
+    reportExportProgress("\u6B63\u5728\u8BFB\u53D6\u677F\u6846...");
     parseEdges(pcb);
 
     pcb.pos.push(CoordToMMs(board.XOrigin).round());
     pcb.pos.push(CoordToMMs(board.YOrigin).round());
 
     var Iter, Prim;
-    // 用一个整板迭代器预先收集所有元件的焊盘和图形。整板迭代器支持 eProcessAll，
-    // 不受图层可见性影响；元件组迭代器在 AD24 中无法使用 AddFilter_Method，
-    // 隐藏层上的图元可能被漏掉，导致导出后对应图层不显示。
+    // use one whole-board iterator to pre-collect pads and drawings of all
+    // components. The whole-board iterator supports eProcessAll and is not
+    // affected by layer visibility; the component group iterator cannot use
+    // AddFilter_Method in AD24 and may miss primitives on hidden layers, so the
+    // corresponding layers would not be displayed after export.
     var compPrims = {};
     Iter = pcb.board.BoardIterator_Create;
     Iter.AddFilter_ObjectSet(MkSet(ePadObject, eTrackObject, eArcObject, eFillobject, eRegionObject));
     Iter.AddFilter_LayerSet(AllLayers);
     Iter.AddFilter_Method(eProcessAll);
+    reportExportProgress("\u6B63\u5728\u91C7\u96C6\u5143\u4EF6\u56FE\u5F62...");
     Prim = Iter.FirstPCBObject;
+    var parsedPrims = 0;
     while (Prim != null) {
         var inComponent = (Prim.ObjectId == ePadObject) ? !Prim.IsFreePrimitive : Prim.InComponent;
         if (inComponent) {
@@ -1099,6 +1116,10 @@ function parsePcb(config) {
             }
         }
         Prim = Iter.NextPCBObject;
+        parsedPrims++;
+        if (parsedPrims % 500 == 0) {
+            reportExportProgress("\u6B63\u5728\u91C7\u96C6\u5143\u4EF6\u56FE\u5F62 " + parsedPrims + " \u4E2A\u56FE\u5143");
+        }
     }
     pcb.board.BoardIterator_Destroy(Iter);
 
@@ -1126,6 +1147,7 @@ function parsePcb(config) {
     footprintNoBom["pads"] = [];
     footprintNoBom["not_in_bom"] = true;
 
+    reportExportProgress("\u6B63\u5728\u89E3\u6790\u710A\u76D8/\u8FC7\u5B54...");
     Iter = pcb.board.BoardIterator_Create; 
     Iter.AddFilter_ObjectSet(MkSet(ePadObject, eViaObject));
     Iter.AddFilter_LayerSet(AllLayers);
@@ -1159,6 +1181,7 @@ function parsePcb(config) {
     pcb.pcbdata.footprints.push(footprintNoBom);
 
     // parse_drawings
+    reportExportProgress("\u6B63\u5728\u89E3\u6790\u4E1D\u5370...");
     var drawings = [];
     Iter = pcb.board.BoardIterator_Create;
     Iter.AddFilter_ObjectSet(MkSet(eTextObject, eTrackObject, eArcObject, eFillobject, eRegionObject));
@@ -1215,10 +1238,17 @@ function parsePcb(config) {
     draws["tracks"] = [];
     draws["polygons"] = [];
     draws["arcs"] = [];
+    var progressLabel = config.include.nets ? "\u6B63\u5728\u89E3\u6790\u7F51\u7EDC\u56FE\u5143" : "\u6B63\u5728\u89E3\u6790\u8D70\u7EBF/\u533A\u57DF";
+    reportExportProgress(progressLabel + "...");
     Prim = Iter.FirstPCBObject;
+    var parsedPrims = 0;
     while (Prim != null) {
         if (Prim.InComponent || Prim.InPolygon) {
             Prim = Iter.NextPCBObject;
+            parsedPrims++;
+            if (parsedPrims % 500 == 0) {
+                reportExportProgress(progressLabel + " " + parsedPrims + " \u4E2A");
+            }
             continue; 
         }
 
@@ -1248,6 +1278,10 @@ function parsePcb(config) {
             default:
         }    
         Prim = Iter.NextPCBObject;
+        parsedPrims++;
+        if (parsedPrims % 500 == 0) {
+            reportExportProgress(progressLabel + " " + parsedPrims + " \u4E2A");
+        }
     }
     pcb.board.BoardIterator_Destroy(Iter);
 
@@ -1256,6 +1290,7 @@ function parsePcb(config) {
         pcb.pcbdata["zones"] = parseDrawingsOnLayers(draws.polygons, eTopLayer, eBottomLayer);  
     }
 
+    reportExportProgress("\u6B63\u5728\u89E3\u6790\u5B57\u5E93...");
     var str_text = [];
     for (var i = pcb.texts.length - 1; i >= 0; i--) {
         str_text.push(pcb.texts[i].text);

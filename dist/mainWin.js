@@ -3,6 +3,20 @@ function startWin() {
     mainWin.Show(); 
 }
 
+var EXPORT_PROGRESS_ACTIVE = false;
+
+// update the label inside the dialog during a long export; Update() forces a repaint
+function setExportProgress(text) {
+    if (!EXPORT_PROGRESS_ACTIVE) {
+        return;
+    }
+    try {
+        LblExportDone.Caption = text;
+        LblExportDone.Update();
+    } catch (e) {
+    }
+}
+
 function setChineseCaptions(non) {
     TabSheet1.Caption = "\u5E38\u89C4";
     GroupBox1.Caption = "BOM \u8F93\u51FA\u4F4D\u7F6E";
@@ -222,25 +236,36 @@ function GenerateBomClick(Sender) {
         return;
     }
 
-    var pcb = parsePcb(config);
-    if (!pcb) {
-        return;
-    };
+    EXPORT_PROGRESS_ACTIVE = true;
+    try {
+        setExportProgress("\u6B63\u5728\u51C6\u5907\u5BFC\u51FA...");
 
-    var extra_data;
+        var pcb = parsePcb(config);
+        if (!pcb) {
+            LblExportDone.Caption = "";
+            return;
+        };
 
-    pcb.pcbdata["bom"] = pickBom(pcb, config, extra_data);
-    pcb.pcbdata["ibom_version"] = "v2.3";
+        var extra_data;
 
-    var s = JSON.stringify(pcb.pcbdata);
-    var b = LZStr.compressToBase64(s);
+        pcb.pcbdata["bom"] = pickBom(pcb, config, extra_data);
+        pcb.pcbdata["ibom_version"] = "v2.3";
 
-    b = 'var pcbdata = JSON.parse(LZString.decompressFromBase64("' + b + '"))';
+        setExportProgress("\u6B63\u5728\u538B\u7F29\u6570\u636E...");
+        var s = JSON.stringify(pcb.pcbdata);
+        var b = LZStr.compressToBase64(s);
 
-    var config_js = "var config = " + JSON.stringify(config.htmlConfig);
-    var html = generateFile(b, config_js);
-    save2file(html, filename, false);
-    LblExportDone.Caption = "\u5BFC\u51FA\u5B8C\u6210";
+        b = 'var pcbdata = JSON.parse(LZString.decompressFromBase64("' + b + '"))';
+
+        var config_js = "var config = " + JSON.stringify(config.htmlConfig);
+        var html = generateFile(b, config_js);
+        setExportProgress("\u6B63\u5728\u5199\u5165\u6587\u4EF6...");
+        save2file(html, filename, false);
+        LblExportDone.Caption = "\u5BFC\u51FA\u5B8C\u6210";
+    }
+    finally {
+        EXPORT_PROGRESS_ACTIVE = false;
+    }
 
     if (CbOpenExplorer.Checked) {
         try {
